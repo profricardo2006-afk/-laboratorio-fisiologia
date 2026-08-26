@@ -3,7 +3,9 @@ import pandas as pd
 import math
 import plotly.graph_objects as go
 import copy
+import base64
 from io import BytesIO
+from pathlib import Path
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
@@ -28,6 +30,233 @@ st.set_page_config(
     page_icon="🧪",
     layout="wide"
 )
+
+BASE_DIR = Path(__file__).resolve().parent
+ARQUIVO_ESTILOS = BASE_DIR / "assets" / "styles.css"
+ARQUIVO_CABECALHO = BASE_DIR / "assets" / "ieplhero.webp"
+
+st.markdown(
+    f"<style>{ARQUIVO_ESTILOS.read_text(encoding='utf-8')}</style>",
+    unsafe_allow_html=True
+)
+
+
+def renderizar_cabecalho():
+    imagem_base64 = base64.b64encode(
+        ARQUIVO_CABECALHO.read_bytes()
+    ).decode("ascii")
+
+    st.markdown(
+        f"""
+        <section
+            class="physio-hero"
+            style="background-image: url('data:image/webp;base64,{imagem_base64}');"
+        >
+            <div class="physio-brand">
+                <div class="physio-logo">🧪</div>
+                <div>
+                    <h1>PhysioLab Arena</h1>
+                    <p>
+                        Laboratório Virtual de Fisiologia do Exercício<br>
+                        Simulação educacional de teste incremental em cicloergômetro
+                    </p>
+                </div>
+            </div>
+            <div class="physio-hero-badge">MISSÃO 01 · TESTE INCREMENTAL</div>
+        </section>
+        """,
+        unsafe_allow_html=True
+    )
+
+
+def renderizar_titulo_secao(kicker, titulo, descricao):
+    st.markdown(
+        f"""
+        <div class="physio-section-heading">
+            <div class="physio-kicker">{kicker}</div>
+            <h2>{titulo}</h2>
+            <p>{descricao}</p>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
+
+def renderizar_participante(nome, participante, slot, professor=False):
+    classe = "p1" if slot == "P1" else "p2"
+    icone = {
+        "Sedentário": "🧍",
+        "Fisicamente ativo": "🚴",
+        "Treinado em endurance": "🏃"
+    }[nome]
+
+    dados_avancados = ""
+
+    if professor:
+        dados_avancados = (
+            f"<br><strong>VO₂máx:</strong> "
+            f"{participante['vo2max']} ml/kg/min"
+            f"<br><strong>FCmáx:</strong> "
+            f"{participante['fc_max']} bpm"
+            f"<br><strong>Pmáx:</strong> "
+            f"{participante['potencia_max']} W"
+            f"<br><strong>Limite didático:</strong> "
+            f"{participante['lactato_limite']:.1f} mmol/L"
+        )
+
+    st.markdown(
+        (
+            f'<div class="physio-player-card {classe}">'
+            f'<div class="physio-player-top">'
+            f'<span class="physio-player-icon">{icone}</span>'
+            f'<span class="physio-player-slot">{slot}</span>'
+            f'</div>'
+            f'<h3>{nome}</h3>'
+            f'<div class="physio-player-data">'
+            f'<strong>Sexo:</strong> {participante["sexo"]}<br>'
+            f'<strong>Idade:</strong> {participante["idade"]} anos<br>'
+            f'<strong>Massa:</strong> {participante["massa"]} kg<br>'
+            f'<strong>Estatura:</strong> {participante["estatura"]} cm'
+            f'{dados_avancados}'
+            f'</div>'
+            f'</div>'
+        ),
+        unsafe_allow_html=True
+    )
+
+
+def renderizar_metrica_comparativa(
+    icone,
+    titulo,
+    nome1,
+    valor1,
+    nome2,
+    valor2,
+    diferenca,
+    unidade
+):
+    return (
+        f'<div class="physio-metric">'
+        f'<div class="physio-metric-title">'
+        f'<span>{icone} {titulo}</span>'
+        f'<small>Diferença = P1 − P2</small>'
+        f'</div>'
+        f'<div class="physio-triplet">'
+        f'<div class="physio-reading p1">'
+        f'<span>P1 · {nome1}</span>'
+        f'<strong>{valor1}</strong>'
+        f'<em>{unidade}</em>'
+        f'</div>'
+        f'<div class="physio-reading p2">'
+        f'<span>P2 · {nome2}</span>'
+        f'<strong>{valor2}</strong>'
+        f'<em>{unidade}</em>'
+        f'</div>'
+        f'<div class="physio-reading diff">'
+        f'<span>Diferença</span>'
+        f'<strong>{diferenca}</strong>'
+        f'<em>{unidade}</em>'
+        f'</div>'
+        f'</div>'
+        f'</div>'
+    )
+
+
+def formatar_numero(valor, casas=1, sinal=False):
+    formato = f"{{:{'+' if sinal else ''}.{casas}f}}"
+    return formato.format(valor).replace(".", ",")
+
+
+def formatar_valor_eixo(valor, eixo):
+    casas = 0 if eixo in ["Potência (W)", "FC (bpm)"] else 1
+    unidade = {
+        "Potência (W)": "W",
+        "%Pmáx": "% Pmáx",
+        "FC (bpm)": "bpm",
+        "%FCmáx": "% FCmáx"
+    }[eixo]
+    return formatar_numero(float(valor), casas), unidade
+
+
+def renderizar_legenda_zonas():
+    zonas = [
+        ("Z1", "Base", "Até a referência de 60%"),
+        ("Z2", "Transição", "Da referência de 60% ao LT1"),
+        ("Z3", "Entre limiares", "Do LT1 ao LT2"),
+        ("Z4", "Alta intensidade", "Do LT2 ao máximo"),
+        ("Z5", "Extensão", "Acima do máximo até 112%")
+    ]
+    itens = "".join(
+        f'<div class="physio-zone-card z{indice}">'
+        f'<span>{codigo}</span><strong>{titulo}</strong><small>{descricao}</small>'
+        f'</div>'
+        for indice, (codigo, titulo, descricao) in enumerate(zonas, start=1)
+    )
+    st.markdown(
+        f'<div class="physio-zone-legend">{itens}</div>',
+        unsafe_allow_html=True
+    )
+
+
+def renderizar_resumo_zonas(nome, slot, participante, lt1, lt2, eixo):
+    cfg = obter_configuracao_eixo(
+        eixo,
+        pd.DataFrame(),
+        participante,
+        lt1,
+        lt2
+    )
+    lt1_valor, unidade = formatar_valor_eixo(cfg["lt1_x"], eixo)
+    lt2_valor, _ = formatar_valor_eixo(cfg["lt2_x"], eixo)
+    maximo_valor, _ = formatar_valor_eixo(cfg["maximo"], eixo)
+    classe = "p1" if slot == "P1" else "p2"
+    st.markdown(
+        (
+            f'<div class="physio-zone-summary {classe}">'
+            f'<div class="physio-zone-person">'
+            f'<span>{slot}</span><strong>{nome}</strong>'
+            f'</div>'
+            f'<div class="physio-zone-thresholds">'
+            f'<div><small>LT1</small><strong>{lt1_valor}</strong><em>{unidade}</em></div>'
+            f'<div><small>LT2</small><strong>{lt2_valor}</strong><em>{unidade}</em></div>'
+            f'<div><small>Máximo</small><strong>{maximo_valor}</strong><em>{unidade}</em></div>'
+            f'</div>'
+            f'</div>'
+        ),
+        unsafe_allow_html=True
+    )
+
+
+def aplicar_tema_grafico(figura):
+    figura.update_layout(
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="#0A1828",
+        font=dict(
+            color="#DCEAF7",
+            family="Inter, Arial, sans-serif"
+        ),
+        colorway=["#25E2FF", "#A78BFA"],
+        hoverlabel=dict(
+            bgcolor="#102337",
+            bordercolor="#35536D",
+            font_color="#EEF7FF"
+        ),
+        margin=dict(l=48, r=28, t=58, b=48)
+    )
+
+    figura.update_xaxes(
+        gridcolor="#243C52",
+        linecolor="#355068",
+        zerolinecolor="#355068"
+    )
+
+    figura.update_yaxes(
+        gridcolor="#243C52",
+        linecolor="#355068",
+        zerolinecolor="#355068"
+    )
+
+    return figura
 
 
 # ============================================================
@@ -434,7 +663,7 @@ def criar_grafico_tempo(
         hovermode="x unified"
     )
 
-    return figura
+    return aplicar_tema_grafico(figura)
 
 
 # ============================================================
@@ -738,7 +967,7 @@ def criar_grafico_intensidade_comparado(
         hovermode="closest"
     )
 
-    return figura
+    return aplicar_tema_grafico(figura)
 
 
 # ============================================================
@@ -787,8 +1016,8 @@ def criar_grafico_zonas(
     figura.add_vrect(
         x0=0,
         x1=limite_z1,
-        fillcolor="lightgray",
-        opacity=0.25,
+        fillcolor="#34506A",
+        opacity=0.28,
         line_width=0,
         annotation_text="Z1",
         annotation_position="top left"
@@ -798,8 +1027,8 @@ def criar_grafico_zonas(
     figura.add_vrect(
         x0=limite_z1,
         x1=lt1_x,
-        fillcolor="lightgreen",
-        opacity=0.22,
+        fillcolor="#25E2FF",
+        opacity=0.16,
         line_width=0,
         annotation_text="Z2",
         annotation_position="top left"
@@ -809,8 +1038,8 @@ def criar_grafico_zonas(
     figura.add_vrect(
         x0=lt1_x,
         x1=lt2_x,
-        fillcolor="khaki",
-        opacity=0.25,
+        fillcolor="#51F2B1",
+        opacity=0.16,
         line_width=0,
         annotation_text="Z3",
         annotation_position="top left"
@@ -820,8 +1049,8 @@ def criar_grafico_zonas(
     figura.add_vrect(
         x0=lt2_x,
         x1=valor_maximo,
-        fillcolor="lightcoral",
-        opacity=0.22,
+        fillcolor="#FFD166",
+        opacity=0.17,
         line_width=0,
         annotation_text="Z4",
         annotation_position="top left"
@@ -831,8 +1060,8 @@ def criar_grafico_zonas(
     figura.add_vrect(
         x0=valor_maximo,
         x1=valor_maximo * 1.12,
-        fillcolor="plum",
-        opacity=0.25,
+        fillcolor="#FF6482",
+        opacity=0.18,
         line_width=0,
         annotation_text="Z5",
         annotation_position="top left"
@@ -844,8 +1073,12 @@ def criar_grafico_zonas(
             y=curva["Lactato (mmol/L)"],
             mode="lines+markers",
             name=nome,
-            line=dict(width=4),
-            marker=dict(size=9),
+            line=dict(width=4, color="#EEF7FF"),
+            marker=dict(
+                size=9,
+                color="#25E2FF",
+                line=dict(width=2, color="#07111F")
+            ),
             customdata=curva[
                 [
                     "Potência (W)",
@@ -875,18 +1108,21 @@ def criar_grafico_zonas(
     figura.add_vline(
         x=lt1_x,
         line_dash="dash",
+        line_color="#51F2B1",
         annotation_text="LT1"
     )
 
     figura.add_vline(
         x=lt2_x,
         line_dash="dash",
+        line_color="#FFD166",
         annotation_text="LT2"
     )
 
     figura.add_vline(
         x=valor_maximo,
         line_dash="dot",
+        line_color="#FF6482",
         annotation_text=(
             "Pmáx"
             if eixo in [
@@ -939,7 +1175,7 @@ def criar_grafico_zonas(
         showlegend=False
     )
 
-    return figura
+    return aplicar_tema_grafico(figura)
 
 
 # ============================================================
@@ -1858,13 +2094,7 @@ def gerar_laudo_pdf(
 # CABEÇALHO
 # ============================================================
 
-st.title(
-    "🧪 Laboratório Virtual de Fisiologia do Exercício"
-)
-
-st.caption(
-    "Simulação educacional de teste incremental em cicloergômetro"
-)
+renderizar_cabecalho()
 
 
 # ============================================================
@@ -1894,12 +2124,12 @@ modo = st.radio(
     aba_referencias
 ) = st.tabs(
     [
-        "🧪 Teste",
-        "📈 Lactato",
+        "🧪 Preparar",
+        "📈 Resposta",
         "🎯 Zonas",
-        "⚖️ Comparação",
-        "📝 Conclusões",
-        "📚 Referências"
+        "⚔️ Comparar",
+        "🏁 Missão final",
+        "📚 Base científica"
     ]
 )
 
@@ -1910,8 +2140,10 @@ modo = st.radio(
 
 with aba_teste:
 
-    st.header(
-        "Configuração do teste"
+    renderizar_titulo_secao(
+        "Missão 01",
+        "Prepare o teste incremental",
+        "Escolha os participantes, configure o protocolo e registre suas previsões."
     )
 
     protocolo_escolhido = st.selectbox(
@@ -1978,78 +2210,31 @@ with aba_teste:
 
         p1, p2 = st.columns(2)
 
-        if modo == "👨‍🏫 Professor":
+        professor = modo == "👨‍🏫 Professor"
 
-            with p1:
+        with p1:
+            renderizar_participante(
+                participante1_nome,
+                participante1,
+                "P1",
+                professor
+            )
 
-                st.markdown(
-                    f"""
-                    ### P1 — {participante1_nome}
+        with p2:
+            renderizar_participante(
+                participante2_nome,
+                participante2,
+                "P2",
+                professor
+            )
 
-                    Sexo: {participante1["sexo"]}  
-                    Idade: {participante1["idade"]} anos  
-                    Massa: {participante1["massa"]} kg  
-                    Estatura: {participante1["estatura"]} cm  
-
-                    **VO₂máx:** {participante1["vo2max"]} ml/kg/min  
-                    **FCmáx:** {participante1["fc_max"]} bpm  
-                    **Pmáx:** {participante1["potencia_max"]} W  
-                    **Limite didático de lactato:** {participante1["lactato_limite"]:.1f} mmol/L
-                    """
-                )
-
-            with p2:
-
-                st.markdown(
-                    f"""
-                    ### P2 — {participante2_nome}
-
-                    Sexo: {participante2["sexo"]}  
-                    Idade: {participante2["idade"]} anos  
-                    Massa: {participante2["massa"]} kg  
-                    Estatura: {participante2["estatura"]} cm  
-
-                    **VO₂máx:** {participante2["vo2max"]} ml/kg/min  
-                    **FCmáx:** {participante2["fc_max"]} bpm  
-                    **Pmáx:** {participante2["potencia_max"]} W  
-                    **Limite didático de lactato:** {participante2["lactato_limite"]:.1f} mmol/L
-                    """
-                )
-
+        if professor:
             st.caption(
                 "Os limites de 9, 11 e 12 mmol/L são critérios "
                 "didáticos de interrupção deste simulador e não "
                 "máximos fisiológicos universais."
             )
-
         else:
-
-            with p1:
-
-                st.markdown(
-                    f"""
-                    ### P1 — {participante1_nome}
-
-                    Sexo: {participante1["sexo"]}  
-                    Idade: {participante1["idade"]} anos  
-                    Massa: {participante1["massa"]} kg  
-                    Estatura: {participante1["estatura"]} cm
-                    """
-                )
-
-            with p2:
-
-                st.markdown(
-                    f"""
-                    ### P2 — {participante2_nome}
-
-                    Sexo: {participante2["sexo"]}  
-                    Idade: {participante2["idade"]} anos  
-                    Massa: {participante2["massa"]} kg  
-                    Estatura: {participante2["estatura"]} cm
-                    """
-                )
-
             st.caption(
                 "No modo aluno, algumas características "
                 "fisiológicas permanecem ocultas."
@@ -2228,8 +2413,35 @@ with aba_teste:
     # EXECUTAR
     st.divider()
 
+    etapas_ativas = [
+        etapa
+        for etapa in etapas
+        if etapa["duracao"] > 0
+    ]
+
+    duracao_programada = sum(
+        etapa["duracao"]
+        for etapa in etapas_ativas
+    )
+
+    st.markdown(
+        f"""
+        <div class="physio-protocol-summary">
+            <div>
+                <strong>{participante1_nome} × {participante2_nome}</strong><br>
+                <span>Confronto fisiológico selecionado</span>
+            </div>
+            <div>
+                <strong>{len(etapas_ativas)} etapas · {duracao_programada} min</strong><br>
+                <span>{protocolo_escolhido}</span>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
     executar = st.button(
-        "▶ Executar teste",
+        "▶ INICIAR SIMULAÇÃO",
         type="primary",
         use_container_width=True
     )
@@ -2278,7 +2490,7 @@ with aba_teste:
             st.session_state.quiz_resultado = {}
 
             st.success(
-                "Teste executado. Acesse as abas de resultados."
+                "Simulação concluída. Acesse a aba 📈 Resposta."
             )
 
 
@@ -2343,14 +2555,16 @@ if st.session_state.teste_executado:
 
 with aba_lactato:
 
-    st.header(
-        "Resposta do lactato"
+    renderizar_titulo_secao(
+        "Resultados da missão",
+        "Resposta fisiológica",
+        "Compare os dois participantes e acompanhe o comportamento simulado durante o protocolo."
     )
 
     if not st.session_state.teste_executado:
 
         st.info(
-            "Configure e execute o teste na aba 🧪 Teste."
+            "Configure e execute o teste na aba 🧪 Preparar."
         )
 
     else:
@@ -2365,26 +2579,73 @@ with aba_lactato:
             .iloc[-1]
         )
 
-        m1, m2, m3, m4 = st.columns(4)
+        fc_final1 = float(dados1["FC (bpm)"].iloc[-1])
+        fc_final2 = float(dados2["FC (bpm)"].iloc[-1])
+        vo2_final1 = float(dados1["VO₂ (ml/kg/min)"].iloc[-1])
+        vo2_final2 = float(dados2["VO₂ (ml/kg/min)"].iloc[-1])
 
-        m1.metric(
-            f"Lactato — {nome1_resultado}",
-            f"{lactato1:.1f} mmol/L"
+        metricas_html = "".join(
+            [
+                renderizar_metrica_comparativa(
+                    "❤️",
+                    "Frequência cardíaca final",
+                    nome1_resultado,
+                    formatar_numero(fc_final1, 0),
+                    nome2_resultado,
+                    formatar_numero(fc_final2, 0),
+                    formatar_numero(
+                        fc_final1 - fc_final2,
+                        0,
+                        sinal=True
+                    ),
+                    "bpm"
+                ),
+                renderizar_metrica_comparativa(
+                    "🫁",
+                    "VO₂ estimado final",
+                    nome1_resultado,
+                    formatar_numero(vo2_final1),
+                    nome2_resultado,
+                    formatar_numero(vo2_final2),
+                    formatar_numero(
+                        vo2_final1 - vo2_final2,
+                        sinal=True
+                    ),
+                    "ml/kg/min"
+                ),
+                renderizar_metrica_comparativa(
+                    "🧪",
+                    "Lactato final",
+                    nome1_resultado,
+                    formatar_numero(float(lactato1)),
+                    nome2_resultado,
+                    formatar_numero(float(lactato2)),
+                    formatar_numero(
+                        float(lactato1 - lactato2),
+                        sinal=True
+                    ),
+                    "mmol/L"
+                ),
+                renderizar_metrica_comparativa(
+                    "⚡",
+                    "Carga didática acumulada",
+                    nome1_resultado,
+                    formatar_numero(float(carga1), 0),
+                    nome2_resultado,
+                    formatar_numero(float(carga2), 0),
+                    formatar_numero(
+                        float(carga1 - carga2),
+                        0,
+                        sinal=True
+                    ),
+                    "un. didáticas"
+                )
+            ]
         )
 
-        m2.metric(
-            f"Carga — {nome1_resultado}",
-            f"{carga1:.0f} un."
-        )
-
-        m3.metric(
-            f"Lactato — {nome2_resultado}",
-            f"{lactato2:.1f} mmol/L"
-        )
-
-        m4.metric(
-            f"Carga — {nome2_resultado}",
-            f"{carga2:.0f} un."
+        st.markdown(
+            f'<div class="physio-metrics-grid">{metricas_html}</div>',
+            unsafe_allow_html=True
         )
 
         figura = criar_grafico_tempo(
@@ -2567,8 +2828,10 @@ with aba_lactato:
 
 with aba_zonas:
 
-    st.header(
-        "Zonas fisiológicas"
+    renderizar_titulo_secao(
+        "Mapa de intensidade",
+        "Zonas fisiológicas",
+        "Explore os limites didáticos nas escalas absoluta e relativa."
     )
 
     if not st.session_state.teste_executado:
@@ -2584,27 +2847,42 @@ with aba_zonas:
 
         st.warning(
             "As zonas permanecem ocultas até que você "
-            "revele os resultados na aba 📈 Lactato."
+            "revele os resultados na aba 📈 Resposta."
         )
 
     else:
 
-        st.write(
-            "Escolha como deseja expressar a intensidade. "
-            "Os limites das zonas são convertidos para a "
-            "mesma escala de cada participante."
+        controle_zonas, orientacao_zonas = st.columns(
+            [0.82, 1.18],
+            vertical_alignment="bottom"
         )
 
-        eixo_zonas = st.selectbox(
-            "Eixo horizontal das zonas:",
-            [
-                "Potência (W)",
-                "%Pmáx",
-                "FC (bpm)",
-                "%FCmáx"
-            ],
-            key="eixo_zonas"
-        )
+        with controle_zonas:
+            eixo_zonas = st.selectbox(
+                "Escala do mapa:",
+                [
+                    "Potência (W)",
+                    "%Pmáx",
+                    "FC (bpm)",
+                    "%FCmáx"
+                ],
+                key="eixo_zonas"
+            )
+
+        with orientacao_zonas:
+            st.markdown(
+                (
+                    '<div class="physio-zone-guide">'
+                    '<span>🧭 LEITURA DO MAPA</span>'
+                    '<strong>Uma escala, dois contextos fisiológicos</strong>'
+                    '<small>Os limites são convertidos para a escala escolhida '
+                    'e calculados separadamente para cada participante.</small>'
+                    '</div>'
+                ),
+                unsafe_allow_html=True
+            )
+
+        renderizar_legenda_zonas()
 
         z1, z2 = st.columns(2)
 
@@ -2614,6 +2892,15 @@ with aba_zonas:
                 lt1_p1 is not None
                 and lt2_p1 is not None
             ):
+
+                renderizar_resumo_zonas(
+                    nome1_resultado,
+                    "P1",
+                    participante1_resultado,
+                    lt1_p1,
+                    lt2_p1,
+                    eixo_zonas
+                )
 
                 grafico1 = criar_grafico_zonas(
                     dados1,
@@ -2644,6 +2931,15 @@ with aba_zonas:
                 and lt2_p2 is not None
             ):
 
+                renderizar_resumo_zonas(
+                    nome2_resultado,
+                    "P2",
+                    participante2_resultado,
+                    lt1_p2,
+                    lt2_p2,
+                    eixo_zonas
+                )
+
                 grafico2 = criar_grafico_zonas(
                     dados2,
                     participante2_resultado,
@@ -2673,8 +2969,10 @@ with aba_zonas:
 
 with aba_comparacao:
 
-    st.header(
-        "Comparação entre participantes"
+    renderizar_titulo_secao(
+        "Análise comparativa",
+        "Participante versus participante",
+        "Compare como a mesma carga externa representa demandas relativas diferentes."
     )
 
     if not st.session_state.teste_executado:
@@ -2827,8 +3125,10 @@ with aba_comparacao:
 
 with aba_conclusoes:
 
-    st.header(
-        "Interpretação do experimento"
+    renderizar_titulo_secao(
+        "Desafio de interpretação",
+        "Missão final",
+        "Responda às questões e formule sua conclusão sobre o experimento."
     )
 
     if not st.session_state.teste_executado:
@@ -3112,7 +3412,7 @@ with aba_conclusoes:
 
                 st.warning(
                     "Há conceitos importantes para revisar. Use as "
-                    "abas Lactato, Zonas e Comparação antes de tentar "
+                    "abas Resposta, Zonas e Comparar antes de tentar "
                     "novamente."
                 )
 
@@ -3295,8 +3595,10 @@ with aba_conclusoes:
 
 with aba_referencias:
 
-    st.header(
-        "Referências científicas"
+    renderizar_titulo_secao(
+        "Transparência científica",
+        "Base científica",
+        "Consulte as referências e diferencie evidências das simplificações didáticas."
     )
 
     st.caption(
